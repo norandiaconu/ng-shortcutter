@@ -2,7 +2,6 @@
 import chalk from 'chalk';
 import fs from 'fs';
 import spawn from 'cross-spawn';
-import path from 'path';
 import readline from 'readline';
 import yoctoSpinner from 'yocto-spinner';
 import CG from 'console-grid';
@@ -69,7 +68,7 @@ switch (p2) {
             const packSizes: Promise<number>[] = [];
             const dir = process.cwd();
             packNames.forEach((name) => {
-                packSizes.push(getDirectorySize(`${dir}\\node_modules\\${name}`, path));
+                packSizes.push(getDirectorySize(`${dir}\\node_modules\\${name}`));
             });
             const formattedPacks: { name: string; size: number }[] = [];
             Promise.all(packSizes).then((sizes) => {
@@ -97,18 +96,18 @@ switch (p2) {
     case 'd':
         spinner.start(yellow('Unused dependencies'));
         spawn(`npm list --json`).stdout?.on('data', function (data) {
-            const packNames = Object.keys(JSON.parse(data).dependencies);
+            const packNames = Object.keys(JSON.parse(data).dependencies).filter(
+                (name) => !name.includes('@types/') && !name.includes('@typescript-eslint/eslint-plugin')
+            );
             const dir = process.cwd();
             let displayNone = true;
             spinner.stop();
             packNames.forEach((name) => {
-                if (!name.includes('@types/') && !name.includes('@typescript-eslint/eslint-plugin')) {
-                    found = false;
-                    searchInFiles(dir, name);
-                    if (!found) {
-                        log(red(name));
-                        displayNone = false;
-                    }
+                found = false;
+                searchInFiles(dir, name);
+                if (!found) {
+                    log(red(name));
+                    displayNone = false;
                 }
             });
             if (displayNone) {
@@ -468,7 +467,7 @@ function instructions() {
 function searchInFiles(dir: string, searchText: string) {
     const files = fs.readdirSync(dir, { withFileTypes: true });
     for (const file of files) {
-        const filePath = path.join(dir, file.name);
+        const filePath = `${dir}\\${file.name}`;
         if (file.isDirectory()) {
             if (!['.angular', '.git', 'node_modules', 'coverage', 'dist', 'docs'].includes(file.name)) {
                 searchInFiles(filePath, searchText);
@@ -479,6 +478,7 @@ function searchInFiles(dir: string, searchText: string) {
                     const content = fs.readFileSync(filePath, 'utf8');
                     if (content.includes(searchText)) {
                         found = true;
+                        break;
                     }
                 } catch (err) {
                     log(`Error reading file: ${filePath}`);
@@ -488,7 +488,7 @@ function searchInFiles(dir: string, searchText: string) {
     }
 }
 
-async function getDirectorySize(dirPath: string, path: path.PlatformPath) {
+async function getDirectorySize(dirPath: string) {
     let totalSize = 0;
     async function calculateSize(itemPath: string) {
         const stats = await fs.promises.stat(itemPath);
@@ -496,7 +496,7 @@ async function getDirectorySize(dirPath: string, path: path.PlatformPath) {
             totalSize += stats.size;
         } else if (stats.isDirectory()) {
             const items = await fs.promises.readdir(itemPath);
-            await Promise.all(items.map((item) => calculateSize(path.join(itemPath, item))));
+            await Promise.all(items.map((item) => calculateSize(`${itemPath}\\${item}`)));
         }
     }
     await calculateSize(dirPath);
