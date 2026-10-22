@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import chalk from 'chalk';
 import fs from 'fs';
 import spawn from 'cross-spawn';
 import readline from 'readline';
@@ -8,11 +7,11 @@ import CG from 'console-grid';
 
 const spinner = yoctoSpinner();
 const log = console.log;
-const red = chalk.red;
-const yellow = chalk.yellow;
-const magenta = chalk.magentaBright;
-const green = chalk.green;
-const grey = chalk.hex('#353535');
+const red = (text: string | number) => color('31m', text);
+const green = (text: string | number) => color('32m', text);
+const yellow = (text: string | number) => color('33m', text);
+const magenta = (text: string | number) => color('35m', text);
+const grey = (text: string | number) => color('38;5;238m', text);
 const p2 = process.argv[2];
 const p3 = process.argv[3];
 const args: any = { stdio: 'inherit', reject: true };
@@ -397,7 +396,7 @@ function scripts(show?: boolean, skipLog?: boolean) {
     let commandsArray: string[] = [];
     const jsonString = fs.readFileSync('./package.json', 'utf8');
     const jsonData = JSON.parse(jsonString);
-    const scripts = jsonData.scripts;
+    const scripts: string[] = jsonData.scripts;
     if (scripts) {
         let rows: string[][] = [];
         Object.entries(scripts).forEach((script) => {
@@ -520,46 +519,62 @@ function audit() {
     spinner.start(yellow('npm audit'));
     const audit = spawn(`npm audit --json`);
     audit.on('error', function () {});
+    let first = true;
     audit.stdout?.on('data', function (data) {
-        const vulnerabilities = JSON.parse(data).vulnerabilities;
-        if (!Object.keys(vulnerabilities).length) {
-            spinner.stop();
-            log(green('found 0 vulnerabilities'));
+        if (first) {
+            first = false;
         } else {
-            spinner.stop();
-            log(magenta('Package                        Affected Range    Fix Version'));
-            let totalLow = 0;
-            let totalMed = 0;
-            let totalHigh = 0;
-            let totalCritical = 0;
-            for (let i in vulnerabilities) {
-                const vuln = vulnerabilities[i];
-                let version = '';
-                if (vuln.fixAvailable.version) {
-                    version = vuln.fixAvailable.version;
+            return;
+        }
+        try {
+            const vulnerabilities = JSON.parse(data).vulnerabilities;
+            if (!Object.keys(vulnerabilities).length) {
+                spinner.stop();
+                log(green('found 0 vulnerabilities'));
+            } else {
+                spinner.stop();
+                log(magenta('Package                        Affected Range    Fix Version'));
+                let totalLow = 0;
+                let totalMed = 0;
+                let totalHigh = 0;
+                let totalCritical = 0;
+                for (let i in vulnerabilities) {
+                    const vuln = vulnerabilities[i];
+                    let version = '';
+                    if (vuln.fixAvailable.version) {
+                        version = vuln.fixAvailable.version;
+                    }
+                    const vulnText = vuln.name.padEnd(31) + vuln.range.padEnd(18) + version;
+                    if (vuln.severity === 'low') {
+                        log(green(vulnText));
+                        totalLow++;
+                    } else if (vuln.severity === 'moderate') {
+                        log(yellow(vulnText));
+                        totalMed++;
+                    } else if (vuln.severity === 'high') {
+                        log(red(vulnText));
+                        totalHigh++;
+                    } else {
+                        log(magenta(vulnText));
+                        totalCritical++;
+                    }
                 }
-                const vulnText = vuln.name.padEnd(31) + vuln.range.padEnd(18) + version;
-                if (vuln.severity === 'low') {
-                    log(green(vulnText));
-                    totalLow++;
-                } else if (vuln.severity === 'moderate') {
-                    log(yellow(vulnText));
-                    totalMed++;
-                } else if (vuln.severity === 'high') {
-                    log(red(vulnText));
-                    totalHigh++;
-                } else {
-                    log(magenta(vulnText));
-                    totalCritical++;
-                }
+                log(
+                    yellow('Total: ') +
+                        green(totalLow + ' low ') +
+                        yellow(totalMed + ' medium ') +
+                        red(totalHigh + ' high ') +
+                        magenta(totalCritical + ' critical')
+                );
             }
-            log(
-                yellow('Total: ') +
-                    green(totalLow + ' low ') +
-                    yellow(totalMed + ' medium ') +
-                    red(totalHigh + ' high ') +
-                    magenta(totalCritical + ' critical')
-            );
+        } catch (err) {
+            spinner.stop();
+            if ((err as string).toString().includes('SyntaxError:')) {
+                log(red('Too many vulnerabilities to parse, falling back to classic audit...'));
+                $(`npm audit`);
+            } else {
+                log(err);
+            }
         }
     });
 }
@@ -587,4 +602,8 @@ function view(packageName: string) {
         }
         log(green(versions[versions.length - 1].replace(/,/g, '')));
     });
+}
+
+function color(code: string, text: string | number) {
+    return `\x1b[${code}${text}\x1b[0m`;
 }

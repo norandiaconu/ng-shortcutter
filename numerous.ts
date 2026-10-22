@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import concurrently from 'concurrently';
+import { spawn, spawnSync } from 'child_process';
 
 let commands = [];
 if (process.argv[3]) {
@@ -12,4 +12,21 @@ if (process.argv[3]) {
         commands.push(`n ${p2.charAt(i)}`);
     }
 }
-concurrently(commands, { maxProcesses: process.argv[2].charAt(0) === 'i' ? 1 : process.argv.length, prefix: 'none' });
+commands.forEach((command) => {
+    let child;
+    if (process.argv[2].charAt(0) === 'i') {
+        child = spawnSync(command, { stdio: 'inherit', shell: true });
+    } else {
+        child = spawn(command, { stdio: 'inherit', shell: true });
+        const red = (text: string | number) => `\x1b[31m${text}\x1b[0m`;
+        child.stdout?.on('data', (data) => {
+            console.log(`${red(`[${command}]:`)} ${data.toString().trim()}`);
+        });
+        child.stderr?.on('data', (data) => {
+            console.error(`${red(`[${command} ERROR]:`)} ${data.toString().trim()}`);
+        });
+        child.on('close', (code) => {
+            console.log(`${red(`[${command}]:`)} Exited with code ${code}`);
+        });
+    }
+});
