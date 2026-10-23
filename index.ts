@@ -289,13 +289,20 @@ switch (p2) {
             const resp = spawn.sync(`nvm use ${p3}`, args);
             if (resp.status === 1) {
                 await wait(`Press ENTER to install Node ${p3}...`);
-                spawn.sync(`nvm i ${p3}`, args);
+                const resp = spawn.sync(`nvm i ${p3}`, args);
+                if (resp.status === 1) {
+                    log(red('Download failed, check internet connection'));
+                    break;
+                }
                 log(yellow(`Switching to Node ${p3}`));
                 spawn.sync(`nvm use ${p3}`, args);
-                log(yellow('Installing ng-shortcutter'));
-                spawn.sync('npm i ng-shortcutter -g', args);
-                $('n vm');
+                log(yellow(`Copying reinstall text to clipboard`));
+                const child = spawn('clip');
+                child.stdin?.write('npm i ng-shortcutter -g');
+                child.stdin?.end();
             }
+            log(yellow('Closing shell'));
+            spawn('TASKKILL -F -IM powershell.exe -T');
         } else {
             log(yellow('nvm list'));
             $('nvm ls');
