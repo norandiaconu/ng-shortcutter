@@ -83,12 +83,12 @@ switch (p2) {
                     rows.push([green(pack.name), yellow(pack.size.toFixed(2))]);
                 });
                 rows.push([yellow('Count: ') + red(rows.length), yellow('Total: ') + red(totalSize.toFixed(2) + ' MB')]);
-                spinner.stop();
                 CG({
                     columns: [green('Name'), yellow('Size (MB)')],
                     rows: rows,
                     options: options
                 });
+                spinner.stop();
             });
         });
         break;
@@ -100,7 +100,6 @@ switch (p2) {
             );
             const dir = process.cwd();
             let displayNone = true;
-            spinner.stop();
             packNames.forEach((name) => {
                 found = false;
                 searchInFiles(dir, name);
@@ -112,6 +111,7 @@ switch (p2) {
             if (displayNone) {
                 log(green('none'));
             }
+            spinner.stop();
         });
         break;
     case 'de':
@@ -123,7 +123,6 @@ switch (p2) {
         const outdated = spawn(`npm outdated --json`);
         outdated.on('error', function () {});
         outdated.stdout?.on('data', function (data) {
-            spinner.stop();
             log(magenta('Name                                   Current   Wanted    Latest'));
             const out = JSON.parse(data);
             Object.keys(out).forEach((key) => {
@@ -134,6 +133,7 @@ switch (p2) {
                     log(red(outText));
                 }
             });
+            spinner.stop();
         });
         break;
     case 'gc':
@@ -297,12 +297,10 @@ switch (p2) {
                 log(yellow(`Switching to Node ${p3}`));
                 spawn.sync(`nvm use ${p3}`, args);
                 log(yellow(`Copying reinstall text to clipboard`));
-                const child = spawn('clip');
-                child.stdin?.write('npm i ng-shortcutter -g');
-                child.stdin?.end();
+                const child = spawn('clip').stdin;
+                child?.write('npm i ng-shortcutter -g');
+                child?.end();
             }
-            log(yellow('Closing shell'));
-            spawn('TASKKILL -F -IM powershell.exe -T');
         } else {
             log(yellow('nvm list'));
             $('nvm ls');
@@ -536,52 +534,62 @@ function audit() {
         try {
             const vulnerabilities = JSON.parse(data).vulnerabilities;
             if (!Object.keys(vulnerabilities).length) {
-                spinner.stop();
                 log(green('found 0 vulnerabilities'));
-            } else {
                 spinner.stop();
-                log(magenta('Package                        Affected Range    Fix Version'));
-                let totalLow = 0;
-                let totalMed = 0;
-                let totalHigh = 0;
-                let totalCritical = 0;
-                for (let i in vulnerabilities) {
-                    const vuln = vulnerabilities[i];
-                    let version = '';
-                    if (vuln.fixAvailable.version) {
-                        version = vuln.fixAvailable.version;
+            } else {
+                fs.readFile(`./package.json`, { encoding: 'utf-8' }, async function (err, data) {
+                    const rows: string[][] = [];
+                    let totalLow = 0;
+                    let totalMed = 0;
+                    let totalHigh = 0;
+                    let totalCritical = 0;
+                    const jsonParsed = JSON.parse(data);
+                    const dependencies = [...Object.keys(jsonParsed.dependencies), ...Object.keys(jsonParsed.devDependencies)];
+                    for (let i in vulnerabilities) {
+                        const vuln = vulnerabilities[i];
+                        const version = vuln.fixAvailable.version ? `${vuln.fixAvailable.name}: ${vuln.fixAvailable.version}` : '';
+                        const vulnName = dependencies.includes(vuln.name) ? grey('-> ') : '';
+                        switch (vuln.severity) {
+                            case 'low':
+                                rows.push([vulnName + green(vuln.name), green(vuln.range), green(version)]);
+                                totalLow++;
+                                break;
+                            case 'moderate':
+                                rows.push([vulnName + yellow(vuln.name), yellow(vuln.range), yellow(version)]);
+                                totalMed++;
+                                break;
+                            case 'high':
+                                rows.push([vulnName + red(vuln.name), red(vuln.range), red(version)]);
+                                totalHigh++;
+                                break;
+                            default:
+                                rows.push([vulnName + magenta(vuln.name), magenta(vuln.range), magenta(version)]);
+                                totalCritical++;
+                        }
                     }
-                    const vulnText = vuln.name.padEnd(31) + vuln.range.padEnd(18) + version;
-                    if (vuln.severity === 'low') {
-                        log(green(vulnText));
-                        totalLow++;
-                    } else if (vuln.severity === 'moderate') {
-                        log(yellow(vulnText));
-                        totalMed++;
-                    } else if (vuln.severity === 'high') {
-                        log(red(vulnText));
-                        totalHigh++;
-                    } else {
-                        log(magenta(vulnText));
-                        totalCritical++;
-                    }
-                }
-                log(
-                    yellow('Total: ') +
-                        green(totalLow + ' low ') +
-                        yellow(totalMed + ' medium ') +
-                        red(totalHigh + ' high ') +
-                        magenta(totalCritical + ' critical')
-                );
+                    CG({
+                        columns: [magenta('Package'), magenta('Affected Range'), magenta('Fix Version')],
+                        rows: rows,
+                        options: options
+                    });
+                    log(
+                        yellow('Total: ') +
+                            green(`${totalLow} low `) +
+                            yellow(`${totalMed} medium `) +
+                            red(`${totalHigh} high `) +
+                            magenta(`${totalCritical} critical`)
+                    );
+                    spinner.stop();
+                });
             }
         } catch (err) {
-            spinner.stop();
             if ((err as string).toString().includes('SyntaxError:')) {
                 log(red('Too many vulnerabilities to parse, falling back to classic audit...'));
                 $(`npm audit`);
             } else {
                 log(err);
             }
+            spinner.stop();
         }
     });
 }
@@ -599,7 +607,6 @@ function view(packageName: string) {
             .split(',')
             .filter((version: string) => !['-next.', '-rc.', '-alpha.', '-beta.'].some((ver) => version.includes(ver)));
         const start = versions.length > 99 ? versions.length - 99 : 0;
-        spinner.stop();
         process.stdout.write(red(versions[0].replace(/,/g, '')) + grey('│'));
         for (let i = start; i < versions.length - 1; i++) {
             process.stdout.write(yellow(versions[i].replace(/,/g, '')) + grey('│'));
@@ -608,6 +615,7 @@ function view(packageName: string) {
             }
         }
         log(green(versions[versions.length - 1].replace(/,/g, '')));
+        spinner.stop();
     });
 }
 

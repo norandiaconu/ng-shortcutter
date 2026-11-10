@@ -1,6 +1,6 @@
 {
     "name": "ng-shortcutter",
-    "version": "2.1.9",
+    "version": "2.1.10",
     "description": "Shortcuts to common Angular/npm commands",
     "bin": {
         "n": "index.js",
@@ -14,9 +14,9 @@
     "type": "module",
     "license": "MIT",
     "dependencies": {
-        "console-grid": "~2.2.3",
+        "console-grid": "~2.2.4",
         "cross-spawn": "~7.0.6",
-        "yocto-spinner": "~1.0.0"
+        "yocto-spinner": "~1.1.0"
     },
     "engines": {
         "node": ">=24"
