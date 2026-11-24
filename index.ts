@@ -123,15 +123,19 @@ switch (p2) {
         const outdated = spawn(`npm outdated --json`);
         outdated.on('error', function () {});
         outdated.stdout?.on('data', function (data) {
-            log(magenta('Name                                   Current   Wanted    Latest'));
+            const rows: string[][] = [];
             const out = JSON.parse(data);
             Object.keys(out).forEach((key) => {
-                const outText = key.padEnd(39) + out[key].current.padEnd(10) + out[key].wanted.padEnd(10) + out[key].latest;
                 if (out[key].current === out[key].wanted) {
-                    log(yellow(outText));
+                    rows.push([yellow(key), yellow(out[key].current), yellow(out[key].wanted), yellow(out[key].latest)]);
                 } else {
-                    log(red(outText));
+                    rows.push([red(key), red(out[key].current), red(out[key].wanted), red(out[key].latest)]);
                 }
+            });
+            CG({
+                columns: [magenta('Name'), magenta('Current'), magenta('Wanted'), magenta('Latest')],
+                rows: rows,
+                options: options
             });
             spinner.stop();
         });
@@ -208,7 +212,7 @@ switch (p2) {
         break;
     case 'up':
         log(yellow('npm update'));
-        $(`npm up`);
+        $(`npm up -save`);
         break;
     case 'p':
         scripts(true);
@@ -605,7 +609,7 @@ function view(packageName: string) {
             .toString()
             .replace(/'| |\[|\]|\n/g, '')
             .split(',')
-            .filter((version: string) => !['-next.', '-rc.', '-alpha.', '-beta.'].some((ver) => version.includes(ver)));
+            .filter((version: string) => !['-next.', '-rc.', '-alpha.', '-beta.', '-canary.'].some((ver) => version.includes(ver)));
         const start = versions.length > 99 ? versions.length - 99 : 0;
         process.stdout.write(red(versions[0].replace(/,/g, '')) + grey('│'));
         for (let i = start; i < versions.length - 1; i++) {
