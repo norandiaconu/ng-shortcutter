@@ -4,6 +4,7 @@ import spawn from 'cross-spawn';
 import readline from 'readline';
 import yoctoSpinner from 'yocto-spinner';
 import CG from 'console-grid';
+import { Octokit } from '@octokit/core';
 
 const spinner = yoctoSpinner();
 const log = console.log;
@@ -168,6 +169,60 @@ switch (p2) {
         } else {
             log(red('Provide package name'));
         }
+        break;
+    case 'gh':
+        if (p3 === 'r') {
+            await fs.unlink('./token', () => {});
+            log(yellow('Token reset'));
+        }
+        spinner.start(yellow('Loading token...'));
+        let data;
+        try {
+            data = fs.readFileSync(`./token`, 'utf8');
+        } catch (e) {
+            data = await wait(yellow('Enter Github API token: '));
+            if (typeof data === 'string' && data !== '') {
+                await fs.writeFile('./token', data, 'utf8', () => {});
+            } else {
+                spinner.stop();
+                log(red('Input error'));
+                break;
+            }
+        }
+        const octokit = new Octokit({
+            auth: data
+        });
+        spinner.start(yellow('Loading watched repos...'));
+        const watchedRepos = await octokit.request('GET /user/subscriptions', {
+            headers: {
+                'X-GitHub-Api-Version': '2026-03-10'
+            }
+        });
+        watchedRepos.data.forEach(async (repo) => {
+            const request = `GET /repos/${repo.full_name}/releases/latest`;
+            try {
+                const resp = await octokit.request(request, {
+                    owner: 'OWNER',
+                    repo: 'REPO',
+                    headers: {
+                        'X-GitHub-Api-Version': '2026-03-10'
+                    }
+                });
+                const createdDate = new Date(resp.data.created_at);
+                const sevenDays = new Date();
+                sevenDays.setDate(sevenDays.getDate() - 7);
+                sevenDays.setHours(0, 0, 0, 0);
+                const release = `${resp.data.name} - ${resp.data.created_at.split('T')[0]}`;
+                if (createdDate.getTime() > sevenDays.getTime() && createdDate.getTime() <= Date.now()) {
+                    log(green(release));
+                } else {
+                    log(yellow(release));
+                }
+            } catch (e) {
+                log(red(`${repo.full_name} - No release`));
+            }
+        });
+        spinner.stop();
         break;
     case 'i':
         if (p3) {
@@ -447,7 +502,7 @@ function instructions() {
         [cell('gc', 'generate component', 'name'), cell('li|ul', '(un)link', 'pkg'),        cell('nc', 'clear npx cache')],
         [cell('o', 'outdated'),                    cell('up', 'npm update'),                cell('v', 'ng/nvm version', 'pkg')],
         [cell('r', 'npm run', 'script'),           cell('p', 'package.json scripts'),       cell('vm', 'nvm install/use', 'version')],
-        [cell('t|tc', 'test (coverage)', 'file?'), cell('de', 'dedupe'),                    ''],
+        [cell('t|tc', 'test (coverage)', 'file?'), cell('de', 'dedupe'),                    cell('gh', 'GH latest releases', 'rm?')],
     ];
 
     const commands = scripts(false, true);
