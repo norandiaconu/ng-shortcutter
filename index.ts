@@ -5,6 +5,7 @@ import readline from 'readline';
 import yoctoSpinner from 'yocto-spinner';
 import CG from 'console-grid';
 import { Octokit } from '@octokit/core';
+import { join } from 'node:path';
 
 const spinner = yoctoSpinner();
 const log = console.log;
@@ -178,7 +179,8 @@ switch (p2) {
         spinner.start(yellow('Loading token...'));
         let data;
         try {
-            data = fs.readFileSync(`./token`, 'utf8');
+            const filePath = join(import.meta.dirname, 'token');
+            data = fs.readFileSync(filePath, 'utf-8');
         } catch (e) {
             data = await wait(yellow('Enter Github API token: '));
             if (typeof data === 'string' && data !== '') {
@@ -212,7 +214,19 @@ switch (p2) {
                 const sevenDays = new Date();
                 sevenDays.setDate(sevenDays.getDate() - 7);
                 sevenDays.setHours(0, 0, 0, 0);
-                const release = `${resp.data.name} - ${resp.data.created_at.split('T')[0]}`;
+                let name = '';
+                const nameRegex = new RegExp(`^v\\d\.\\d\.\\d`);
+                const nameMatch = resp.data.name.trim().match(nameRegex);
+                if (nameMatch) {
+                    const urlRegex = new RegExp(`\.com\/.*?\/(.*?)\/.*\/(.*)`);
+                    const urlMatch = resp.data.html_url.match(urlRegex);
+                    if (urlMatch) {
+                        name = `${urlMatch[1]} ${urlMatch[2]}`;
+                    }
+                } else {
+                    name = resp.data.name;
+                }
+                const release = `${name} - ${resp.data.created_at.split('T')[0]}`;
                 if (createdDate.getTime() > sevenDays.getTime() && createdDate.getTime() <= Date.now()) {
                     log(green(release));
                 } else {
@@ -294,16 +308,16 @@ switch (p2) {
         log(yellow('test ') + magenta(p3 ? p3 : ''));
         if (fs.existsSync('./vitest.config.ts')) {
             spawn.sync('npx vitest run --config vitest.config.ts --no-coverage', args);
-            fs.readFile(`./.git/HEAD`, { encoding: 'utf-8' }, async function (err, data) {
-                const regex = new RegExp(`.*\/(.*)`);
-                const match = data.match(regex);
-                if (match) {
-                    log(red('Branch:'), yellow(match[1]));
-                }
-            });
         } else {
-            $(`npm run test`);
+            spawn.sync(`npm run test`, args);
         }
+        fs.readFile(`./.git/HEAD`, { encoding: 'utf-8' }, async function (err, data) {
+            const regex = new RegExp(`.*\/(.*)`);
+            const match = data.match(regex);
+            if (match) {
+                log(red('Branch:'), yellow(match[1]));
+            }
+        });
         break;
     case 'tc':
         process.stdout.write('\x1B[2J\x1B[3J\x1B[H');
