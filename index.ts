@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 import fs from 'fs';
-import spawn from 'cross-spawn';
+import { spawn, spawnSync } from 'cross-spawn';
 import readline from 'readline';
 import yoctoSpinner from 'yocto-spinner';
 import CG from 'console-grid';
-import { Octokit } from '@octokit/core';
-import { join } from 'node:path';
 
 const spinner = yoctoSpinner();
 const log = console.log;
@@ -34,13 +32,23 @@ const options = {
     borderBR: grey('┘')
 };
 
-function $(cmd: string) {
-    const child = spawn(cmd, p3 ? [p3] : [], args);
-    child.on('error', function (err: any) {
-        if (err.code !== 'ENOENT') {
-            log(err);
+function $(cmd: string, sync?: boolean, skipArgs?: boolean): any {
+    const cmds = cmd.split(' ');
+    const first = cmds.shift();
+    let child;
+    if (first) {
+        if (sync) {
+            child = spawnSync(first, cmds, skipArgs ? undefined : args);
+        } else {
+            child = spawn(first, cmds, skipArgs ? undefined : args);
+            child.on('error', function (err: any) {
+                if (err.code !== 'ENOENT') {
+                    log(err);
+                }
+            });
         }
-    });
+    }
+    return child;
 }
 
 switch (p2) {
@@ -49,7 +57,7 @@ switch (p2) {
         break;
     case 'af':
         process.stdout.write(yellow('npm audit fix...'));
-        spawn.sync(`npm audit fix`);
+        $(`npm audit fix`, true, true);
         log(yellow(' DONE'));
         audit();
         break;
@@ -64,7 +72,7 @@ switch (p2) {
         break;
     case 'c':
         spinner.start(yellow('cost of dependencies'));
-        spawn(`npm list --json`).stdout?.on('data', function (data) {
+        $(`npm list --json`, false, true).stdout?.on('data', function (data: string) {
             const packNames = Object.keys(JSON.parse(data).dependencies);
             const packSizes: Promise<number>[] = [];
             const dir = process.cwd();
@@ -96,7 +104,7 @@ switch (p2) {
         break;
     case 'd':
         spinner.start(yellow('Unused dependencies'));
-        spawn(`npm list --json`).stdout?.on('data', function (data) {
+        $(`npm list --json`, false, true).stdout?.on('data', function (data: string) {
             const packNames = Object.keys(JSON.parse(data).dependencies).filter(
                 (name) => !name.includes('@types/') && !name.includes('@typescript-eslint/eslint-plugin')
             );
@@ -122,9 +130,9 @@ switch (p2) {
         break;
     case 'o':
         spinner.start(yellow('npm outdated'));
-        const outdated = spawn(`npm outdated --json`);
+        const outdated = $(`npm outdated --json`, false, true);
         outdated.on('error', function () {});
-        outdated.stdout?.on('data', function (data) {
+        outdated.stdout?.on('data', function (data: string) {
             const rows: string[][] = [];
             const out = JSON.parse(data);
             Object.keys(out).forEach((key) => {
@@ -145,7 +153,7 @@ switch (p2) {
     case 'gc':
         if (p3) {
             log(yellow('ng generate component ') + magenta(p3));
-            $(`ng g c`);
+            $(`ng g c ${p3}`);
         } else {
             log(red('Provide component name'));
         }
@@ -157,7 +165,7 @@ switch (p2) {
     case 'gi':
         if (p3) {
             log(yellow('npm install ') + magenta(p3) + green(' -g'));
-            $(`npm i -g`);
+            $(`npm i ${p3} -g`);
         } else {
             log(red('Updating...'));
             $(`npm i ng-shortcutter -g`);
@@ -166,85 +174,19 @@ switch (p2) {
     case 'gu':
         if (p3) {
             log(yellow('npm uninstall ') + magenta(p3) + green(' -g'));
-            $(`npm un -g`);
+            $(`npm un ${p3} -g`);
         } else {
             log(red('Provide package name'));
         }
         break;
-    case 'gh':
-        if (p3 === 'r') {
-            await fs.unlink('./token', () => {});
-            log(yellow('Token reset'));
-        }
-        spinner.start(yellow('Loading token...'));
-        let data;
-        try {
-            const filePath = join(import.meta.dirname, 'token');
-            data = fs.readFileSync(filePath, 'utf-8');
-        } catch (e) {
-            data = await wait(yellow('Enter Github API token: '));
-            if (typeof data === 'string' && data !== '') {
-                await fs.writeFile('./token', data, 'utf8', () => {});
-            } else {
-                spinner.stop();
-                log(red('Input error'));
-                break;
-            }
-        }
-        const octokit = new Octokit({
-            auth: data
-        });
-        spinner.start(yellow('Loading watched repos...'));
-        const watchedRepos = await octokit.request('GET /user/subscriptions', {
-            headers: {
-                'X-GitHub-Api-Version': '2026-03-10'
-            }
-        });
-        watchedRepos.data.forEach(async (repo) => {
-            const request = `GET /repos/${repo.full_name}/releases/latest`;
-            try {
-                const resp = await octokit.request(request, {
-                    owner: 'OWNER',
-                    repo: 'REPO',
-                    headers: {
-                        'X-GitHub-Api-Version': '2026-03-10'
-                    }
-                });
-                const createdDate = new Date(resp.data.created_at);
-                const sevenDays = new Date();
-                sevenDays.setDate(sevenDays.getDate() - 7);
-                sevenDays.setHours(0, 0, 0, 0);
-                let name = '';
-                const nameRegex = new RegExp(`^v\\d\.\\d\.\\d`);
-                const nameMatch = resp.data.name.trim().match(nameRegex);
-                if (nameMatch) {
-                    const urlRegex = new RegExp(`\.com\/.*?\/(.*?)\/.*\/(.*)`);
-                    const urlMatch = resp.data.html_url.match(urlRegex);
-                    if (urlMatch) {
-                        name = `${urlMatch[1]} ${urlMatch[2]}`;
-                    }
-                } else {
-                    name = resp.data.name;
-                }
-                const release = `${name} - ${resp.data.created_at.split('T')[0]}`;
-                if (createdDate.getTime() > sevenDays.getTime() && createdDate.getTime() <= Date.now()) {
-                    log(green(release));
-                } else {
-                    log(yellow(release));
-                }
-            } catch (e) {
-                log(red(`${repo.full_name} - No release`));
-            }
-        });
-        spinner.stop();
-        break;
     case 'i':
         if (p3) {
             log(yellow('npm install ') + magenta(p3));
+            $(`npm i ${p3}`);
         } else {
             log(yellow('npm install'));
+            $(`npm i`);
         }
-        $(`npm i`);
         break;
     case 'ci':
         log(yellow('npm clean-install'));
@@ -253,7 +195,7 @@ switch (p2) {
     case 'id':
         if (p3) {
             log(yellow('npm install ') + magenta(p3) + green(' -D'));
-            $(`npm i -D`);
+            $(`npm i ${p3} -D`);
         } else {
             log(red('Provide package name'));
         }
@@ -261,20 +203,21 @@ switch (p2) {
     case 'un':
         if (p3) {
             log(yellow('npm uninstall ') + magenta(p3));
-            $(`npm un`);
+            $(`npm un ${p3}`);
         } else {
             log(red('Provide package name'));
         }
         break;
     case 'li':
         log(yellow('npm link && npm ls ') + green('-g'));
-        spawn.sync(`npm link`);
+        $(`npm link`, true);
         $(`npm ls -g`);
         break;
     case 'ul':
         if (p3) {
             log(yellow('npm unlink ') + magenta(p3) + green(' -g'));
-            spawn.sync(`npm unlink -g`);
+            $(`npm unlink ${p3} -g`, true);
+            $(`npm ls -g`);
         } else {
             log(red('Provide package name'));
         }
@@ -289,7 +232,7 @@ switch (p2) {
     case 'r':
         if (p3) {
             log(yellow('npm run ') + magenta(p3));
-            $(`npm run`);
+            $(`npm run ${p3}`);
         } else {
             log(red('Provide script name'));
         }
@@ -307,9 +250,9 @@ switch (p2) {
         process.stdout.write('\x1B[2J\x1B[3J\x1B[H');
         log(yellow('test ') + magenta(p3 ? p3 : ''));
         if (fs.existsSync('./vitest.config.ts')) {
-            spawn.sync('npx vitest run --config vitest.config.ts --no-coverage', args);
+            $('npx vitest run --config vitest.config.ts --no-coverage', true);
         } else {
-            spawn.sync(`npm run test`, args);
+            $('npm run test', true);
         }
         fs.readFile(`./.git/HEAD`, { encoding: 'utf-8' }, async function (err, data) {
             const regex = new RegExp(`.*\/(.*)`);
@@ -359,26 +302,26 @@ switch (p2) {
     case 'vm':
         if (p3) {
             log(yellow('nvm use ') + magenta(p3));
-            const resp = spawn.sync(`nvm use ${p3}`, args);
+            const resp = $(`nvm use ${p3}`, true);
             if (resp.status === 1) {
                 await wait(`Press ENTER to install Node ${p3}...`);
-                const resp = spawn.sync(`nvm i ${p3}`, args);
+                const resp = $(`nvm i ${p3}`, true);
                 if (resp.status === 1) {
                     log(red('Download failed, check internet connection'));
                     break;
                 }
                 log(yellow(`Switching to Node ${p3}`));
-                spawn.sync(`nvm use ${p3}`, args);
+                $(`nvm use ${p3}`, true);
                 log(yellow(`Copying reinstall text to clipboard`));
-                const child = spawn('clip').stdin;
+                const child = $('clip', false, true).stdin;
                 child?.write('npm i ng-shortcutter -g');
                 child?.end();
             }
         } else {
             log(yellow('nvm list'));
             $('nvm ls');
-            const installedNodes = spawn(`nvm ls --json`);
-            installedNodes.stdout?.on('data', function (data) {
+            const installedNodes = $(`nvm ls --json`, false, true);
+            installedNodes.stdout?.on('data', function (data: string) {
                 const nodes = JSON.parse(data);
                 const node = nodes.find((node: any) => node.default);
                 $(`nvm ls releases ${node.version.slice(0, 2)} --limit=5`);
@@ -389,13 +332,13 @@ switch (p2) {
         const port = p3 ? p3 : await wait(red('Provide port number: '));
         if (port) {
             const regex = new RegExp(`:${port}.* (.+)`);
-            const netstat = spawn(`netstat -ano`);
-            netstat.stdout?.on('data', function (data) {
+            const netstat = $(`netstat -ano`, false, true);
+            netstat.stdout?.on('data', function (data: { toString: () => any }) {
                 const out = data.toString();
                 const match = out.match(regex);
                 if (match) {
-                    const TASKKILL = spawn(`TASKKILL -F -PID ${match[1]}`);
-                    TASKKILL.stdout?.on('data', function (TASKKILLData) {
+                    const TASKKILL = $(`TASKKILL -F -PID ${match[1]}`, false, true);
+                    TASKKILL.stdout?.on('data', function (TASKKILLData: { toString: () => any }) {
                         log(TASKKILLData.toString());
                     });
                 }
@@ -431,6 +374,17 @@ switch (p2) {
                     });
                 }
             }
+        });
+        break;
+    case 'n':
+        spinner.start(yellow('Getting node versions for installed packages'));
+        $(`npm list --json`, false, true).stdout?.on('data', function (data: string) {
+            const packNames = Object.keys(JSON.parse(data).dependencies).filter(
+                (name) => !name.includes('@types/') && !name.includes('@typescript-eslint/eslint-plugin')
+            );
+            log(yellow('Node versions for installed packages:'));
+            scan('./node_modules', packNames);
+            spinner.stop();
         });
         break;
     default:
@@ -516,7 +470,7 @@ function instructions() {
         [cell('gc', 'generate component', 'name'), cell('li|ul', '(un)link', 'pkg'),        cell('nc', 'clear npx cache')],
         [cell('o', 'outdated'),                    cell('up', 'npm update'),                cell('v', 'ng/nvm version', 'pkg')],
         [cell('r', 'npm run', 'script'),           cell('p', 'package.json scripts'),       cell('vm', 'nvm install/use', 'version')],
-        [cell('t|tc', 'test (coverage)', 'file?'), cell('de', 'dedupe'),                    cell('gh', 'GH latest releases', 'rm?')],
+        [cell('t|tc', 'test (coverage)', 'file?'), cell('de', 'dedupe'),                    cell('n', 'get pkg node versions')],
     ];
 
     const commands = scripts(false, true);
@@ -595,10 +549,10 @@ function wait(query: string) {
 
 function audit() {
     spinner.start(yellow('npm audit'));
-    const audit = spawn(`npm audit --json`);
+    const audit = $('npm audit --json', false, true);
     audit.on('error', function () {});
     let first = true;
-    audit.stdout?.on('data', function (data) {
+    audit.stdout?.on('data', function (data: string) {
         if (first) {
             first = false;
         } else {
@@ -673,7 +627,7 @@ function cell(c1: string, c2: string, c3?: string) {
 
 function view(packageName: string) {
     spinner.start(yellow(`npm view ${packageName} versions`));
-    spawn('npm', ['view', packageName, 'versions']).stdout?.on('data', function (data) {
+    $(`npm view ${packageName} versions`, false, true).stdout?.on('data', function (data: { toString: () => string }) {
         let versions = data
             .toString()
             .replace(/'| |\[|\]|\n/g, '')
@@ -694,4 +648,23 @@ function view(packageName: string) {
 
 function color(code: string, text: string | number) {
     return `\x1b[${code}${text}\x1b[0m`;
+}
+
+function scan(dir: string, packNames: string[]) {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir)) {
+        if (entry.startsWith('.')) continue;
+        const fullPath = `${dir}/${entry}`;
+        if (entry.startsWith('@')) {
+            scan(fullPath, packNames);
+        } else {
+            const pkgFile = `${fullPath}/package.json`;
+            if (fs.existsSync(pkgFile)) {
+                const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
+                if (packNames.includes(pkg.name) && pkg.engines?.node) {
+                    log(red(pkg.name), yellow(pkg.engines.node));
+                }
+            }
+        }
+    }
 }
